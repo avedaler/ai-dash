@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frontend",
+      "runtimeExecutable": "/Users/dalerave/.nvm/versions/node/v24.14.0/bin/node",
+      "runtimeArgs": ["node_modules/.bin/next", "dev", "--port", "3001"],
+      "port": 3001,
+      "autoPort": false,
+      "cwd": "/Users/dalerave/Claude/AI DASH/frontend",
+      "env": {
+        "PATH": "/Users/dalerave/.nvm/versions/node/v24.14.0/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "NODE_PATH": "/Users/dalerave/.nvm/versions/node/v24.14.0/lib/node_modules"
+      }
+    }
+  ]
+}

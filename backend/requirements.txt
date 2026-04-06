@@ -1,0 +1,33 @@
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+sqlalchemy[asyncio]>=2.0.0
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+pydantic-settings>=2.0.0
+python-multipart>=0.0.6
+alembic>=1.13.0
+bcrypt==4.0.1
+
+# PostgreSQL + pgvector
+asyncpg>=0.29.0
+pgvector>=0.2.4
+
+# SQLite fallback (dev)
+aiosqlite>=0.19.0
+
+# Redis
+redis[hiredis]>=5.0.0
+
+# LLM providers
+openai>=1.12.0
+anthropic>=0.18.0
+
+# Audio transcription
+openai-whisper>=20231117; sys_platform != "linux"
+
+# Memory pipeline
+tiktoken>=0.5.0
+
+# File processing
+python-magic>=0.4.27
+aiofiles>=23.2.0
