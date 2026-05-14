@@ -3,298 +3,246 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Bot,
-  CheckSquare,
-  Radio,
-  ShieldCheck,
-  Brain,
+  Inbox,
   FolderKanban,
-  Activity,
-  TrendingUp,
+  Lightbulb,
+  Scale,
+  Heart,
+  Zap,
   MessageSquare,
-  GitBranch,
-  Check,
-  X,
-  Play,
   ArrowRight,
+  Target,
+  Loader2,
 } from "lucide-react";
 import WidgetCard from "@/components/ui/WidgetCard";
 import Badge from "@/components/ui/Badge";
-import { useToast } from "@/components/ui/Toast";
-import { api } from "@/lib/api";
-import type { DashboardSummary, Signal, Task, Approval, Workflow, Agent } from "@/types";
+import { vault } from "@/lib/vault-client";
+import { useVaultSync } from "@/hooks/useVaultSync";
+
+interface DashStats {
+  inboxCount: number;
+  projectCount: number;
+  ideaCount: number;
+  decisionCount: number;
+  recentCaptures: { content: string; type: string }[];
+  activeProjects: { name: string; progress: number; status: string }[];
+  pendingDecisions: { title: string; context: string }[];
+}
 
 export default function HomePage() {
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [signals, setSignals] = useState<Signal[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [approvals, setApprovals] = useState<Approval[]>([]);
-  const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [agents, setAgents] = useState<Agent[]>([]);
   const router = useRouter();
-  const toast = useToast();
+  const [stats, setStats] = useState<DashStats | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    api.get<DashboardSummary>("/api/dashboard/summary").then(setSummary);
-    api.get<{ items: Signal[] }>("/api/signals?per_page=5").then((r) => setSignals(r.items));
-    api.get<Task[]>("/api/tasks").then((t) => setTasks(t.filter((x) => x.status !== "done" && x.status !== "cancelled").slice(0, 5)));
-    api.get<Approval[]>("/api/approvals").then((a) => setApprovals(a.filter((x) => x.status === "pending")));
-    api.get<Workflow[]>("/api/workflows").then((w) => setWorkflows(w.filter((x) => x.status === "active" || x.status === "paused").slice(0, 3)));
-    api.get<Agent[]>("/api/agents").then(setAgents);
-  }, []);
+  const loadDashboard = async () => {
+    setLoading(true);
+    const s: DashStats = {
+      inboxCount: 0,
+      projectCount: 0,
+      ideaCount: 0,
+      decisionCount: 0,
+      recentCaptures: [],
+      activeProjects: [],
+      pendingDecisions: [],
+    };
 
-  const resolveApproval = async (id: string, status: "approved" | "rejected") => {
     try {
-      await api.post(`/api/approvals/${id}/resolve`, { status });
-      setApprovals((prev) => prev.filter((a) => a.id !== id));
-      toast.add("success", `Approval ${status}`);
+      await vault.getConfig();
+
+      // Load captures
+      try {
+        const doc = await vault.read("01_Inbox/Raw_Thoughts.md");
+        const sections = doc.raw.split(/\n## \[/).filter(Boolean);
+        s.inboxCount = sections.length;
+        for (const sec of sections.slice(-3).reverse()) {
+          const match = sec.match(/^([A-Z]+)\]\s*\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*\n+([\s\S]*?)$/);
+          if (match) {
+            s.recentCaptures.push({ content: match[2].trim(), type: match[1].toLowerCase() });
+          }
+        }
+      } catch { /* no captures */ }
+
+      // Load projects
+      try {
+        const { entries } = await vault.list("02_Projects");
+        const mdFiles = entries.filter((e) => e.name.endsWith(".md"));
+        s.projectCount = mdFiles.length;
+        for (const file of mdFiles.slice(0, 3)) {
+          try {
+            const doc = await vault.read(file.path);
+            const name = doc.frontmatter.title || file.name.replace(".md", "").replace(/_/g, " ");
+            const progress = parseInt(doc.frontmatter.progress || "0", 10);
+            const status = doc.frontmatter.status || "active";
+            if (status === "active") {
+              s.activeProjects.push({ name, progress, status });
+            }
+          } catch { /* skip */ }
+        }
+      } catch { /* no projects */ }
+
+      // Load ideas
+      try {
+        const { entries } = await vault.list("03_Ideas");
+        s.ideaCount = entries.filter((e) => e.name.endsWith(".md")).length;
+      } catch { /* no ideas */ }
+
+      // Load decisions
+      try {
+        const doc = await vault.read("04_Decisions/Decision_Log.md");
+        const sections = doc.raw.split(/\n## /).filter(Boolean);
+        s.decisionCount = sections.length;
+        for (const sec of sections) {
+          const lines = sec.split("\n");
+          const title = lines[0]?.replace(/^#+\s*/, "").trim();
+          let status = "";
+          let context = "";
+          for (const line of lines) {
+            if (line.startsWith("**Status:**")) status = line.replace("**Status:**", "").trim().toLowerCase();
+            if (line.startsWith("### Context")) {
+              const idx = lines.indexOf(line);
+              context = lines.slice(idx + 2, idx + 4).join(" ").trim();
+            }
+          }
+          if (status === "pending" && title) {
+            s.pendingDecisions.push({ title, context });
+          }
+        }
+      } catch { /* no decisions */ }
     } catch {
-      toast.add("error", "Failed to resolve approval");
+      // vault not configured
     }
+
+    setStats(s);
+    setLoading(false);
   };
 
-  const startTask = async (task: Task) => {
-    try {
-      await api.put(`/api/tasks/${task.id}`, { status: "in_progress" });
-      setTasks((prev) => prev.map((t) => t.id === task.id ? { ...t, status: "in_progress" as const } : t));
-      toast.add("success", "Task started");
-    } catch {
-      toast.add("error", "Failed to update task");
-    }
-  };
+  useVaultSync(loadDashboard);
+  useEffect(() => { loadDashboard(); }, []);
 
-  const urgencyDot = (u: string) => {
-    if (u === "critical") return "bg-red-500";
-    if (u === "high") return "bg-amber-500";
-    if (u === "medium") return "bg-blue-500";
-    return "bg-zinc-500";
-  };
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
-  const urgencyVariant = (u: string) => {
-    if (u === "critical") return "danger";
-    if (u === "high") return "warning";
-    if (u === "medium") return "info";
-    return "default";
-  };
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 size={24} className="animate-spin text-muted" />
+      </div>
+    );
+  }
 
-  const priorityVariant = (p: string) => {
-    if (p === "critical") return "danger";
-    if (p === "high") return "warning";
-    if (p === "medium") return "info";
-    return "default";
-  };
-
-  const statusDot: Record<string, string> = {
-    active: "bg-emerald-500",
-    idle: "bg-zinc-500",
-    error: "bg-red-500",
-  };
+  const s = stats!;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold">Command Center</h1>
-          <p className="text-sm text-muted mt-1">What matters right now</p>
+          <h1 className="text-xl font-semibold">{greeting}, Daler</h1>
+          <p className="text-sm text-muted mt-1">Here&apos;s what&apos;s on your mind</p>
         </div>
-        <button
-          onClick={() => router.push("/chat")}
-          className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover transition-colors"
-        >
-          <MessageSquare size={14} />
-          Open Chat
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => router.push("/capture")}
+            className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover transition-colors"
+          >
+            <Zap size={14} />
+            Quick Capture
+          </button>
+          <button
+            onClick={() => router.push("/chat")}
+            className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-muted hover:text-foreground hover:bg-surface-hover transition-colors"
+          >
+            <MessageSquare size={14} />
+            AI Chat
+          </button>
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <button onClick={() => router.push("/capture")} className="text-left">
+          <WidgetCard title="Inbox" icon={Inbox} value={s.inboxCount} subtitle="Captures" />
+        </button>
+        <button onClick={() => router.push("/projects")} className="text-left">
+          <WidgetCard title="Projects" icon={FolderKanban} value={s.projectCount} subtitle="In vault" />
+        </button>
+        <button onClick={() => router.push("/ideas")} className="text-left">
+          <WidgetCard title="Ideas" icon={Lightbulb} value={s.ideaCount} subtitle="In vault" />
+        </button>
+        <button onClick={() => router.push("/decisions")} className="text-left">
+          <WidgetCard title="Decisions" icon={Scale} value={s.decisionCount} subtitle="Logged" />
+        </button>
+        <button onClick={() => router.push("/personal-os")} className="text-left">
+          <WidgetCard title="Today" icon={Heart} value="—" subtitle="Mood & sleep" />
         </button>
       </div>
 
-      {/* Stats grid — clickable */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <button onClick={() => router.push("/agents")} className="text-left">
-          <WidgetCard title="Active Agents" icon={Bot} value={summary?.active_agents ?? "—"} subtitle="Online and operational" />
-        </button>
-        <button onClick={() => router.push("/tasks")} className="text-left">
-          <WidgetCard title="Pending Tasks" icon={CheckSquare} value={summary?.pending_tasks ?? "—"} subtitle="Awaiting completion" />
-        </button>
-        <button onClick={() => router.push("/signals")} className="text-left">
-          <WidgetCard title="Unread Signals" icon={Radio} value={summary?.unread_signals ?? "—"} subtitle="Require attention" />
-        </button>
-        <button onClick={() => router.push("/tasks")} className="text-left">
-          <WidgetCard title="Pending Approvals" icon={ShieldCheck} value={summary?.pending_approvals ?? "—"} subtitle="Awaiting your review" />
-        </button>
-      </div>
-
-      {/* Main content grid */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Recent Signals */}
+        {/* Inbox */}
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-medium text-muted">Recent Signals</h3>
-            <button onClick={() => router.push("/signals")} className="text-xs text-accent hover:text-accent-hover">
+            <h3 className="text-sm font-medium text-muted">Recent Captures</h3>
+            <button onClick={() => router.push("/capture")} className="text-xs text-accent hover:text-accent-hover">
               View all <ArrowRight size={10} className="inline" />
             </button>
           </div>
           <div className="space-y-3">
-            {signals.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => router.push("/signals")}
-                className="flex items-start gap-2 w-full text-left hover:bg-surface-hover rounded-md p-1.5 -mx-1.5 transition-colors"
-              >
-                <div className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${urgencyDot(s.urgency)}`} />
+            {s.recentCaptures.map((c, i) => (
+              <div key={i} className="flex items-start gap-2 rounded-md p-1.5 -mx-1.5 hover:bg-surface-hover transition-colors">
+                <Zap size={14} className="mt-0.5 shrink-0 text-amber-400" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm truncate">{s.title}</p>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <Badge variant={urgencyVariant(s.urgency) as "danger" | "warning" | "info" | "default"}>{s.urgency}</Badge>
-                    <span className="text-xs text-muted">{s.type}</span>
-                  </div>
-                </div>
-              </button>
-            ))}
-            {signals.length === 0 && <p className="text-sm text-muted">No signals yet</p>}
-          </div>
-        </div>
-
-        {/* Active Tasks — with inline actions */}
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-medium text-muted">Active Tasks</h3>
-            <button onClick={() => router.push("/tasks")} className="text-xs text-accent hover:text-accent-hover">
-              View all <ArrowRight size={10} className="inline" />
-            </button>
-          </div>
-          <div className="space-y-2">
-            {tasks.map((t) => (
-              <div key={t.id} className="flex items-center gap-2 rounded-md p-1.5 -mx-1.5 hover:bg-surface-hover transition-colors">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm truncate">{t.title}</p>
-                  <span className="text-xs text-muted">{t.status.replace("_", " ")}</span>
-                </div>
-                <Badge variant={priorityVariant(t.priority) as "danger" | "warning" | "info" | "default"}>{t.priority}</Badge>
-                {t.status === "pending" && (
-                  <button
-                    onClick={() => startTask(t)}
-                    className="flex h-5 items-center gap-0.5 rounded bg-blue-500/15 px-1.5 text-[10px] font-medium text-blue-400 hover:bg-blue-500/25 shrink-0"
-                  >
-                    <Play size={8} /> Start
-                  </button>
-                )}
-              </div>
-            ))}
-            {tasks.length === 0 && <p className="text-sm text-muted">No active tasks</p>}
-          </div>
-        </div>
-
-        {/* Pending Approvals — with approve/reject */}
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-medium text-muted">Pending Approvals</h3>
-            <button onClick={() => router.push("/tasks")} className="text-xs text-accent hover:text-accent-hover">
-              View all <ArrowRight size={10} className="inline" />
-            </button>
-          </div>
-          <div className="space-y-2">
-            {approvals.map((a) => (
-              <div key={a.id} className="flex items-center gap-2 rounded-md p-1.5 -mx-1.5">
-                <ShieldCheck size={14} className="shrink-0 text-amber-400" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm truncate">{a.type.replace("_", " ")} approval</p>
-                  {a.notes && <p className="text-[11px] text-muted truncate">{a.notes}</p>}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => resolveApproval(a.id, "approved")}
-                    className="flex h-5 w-5 items-center justify-center rounded bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
-                    title="Approve"
-                  >
-                    <Check size={10} />
-                  </button>
-                  <button
-                    onClick={() => resolveApproval(a.id, "rejected")}
-                    className="flex h-5 w-5 items-center justify-center rounded bg-red-500/15 text-red-400 hover:bg-red-500/25"
-                    title="Reject"
-                  >
-                    <X size={10} />
-                  </button>
+                  <p className="text-sm truncate">{c.content}</p>
+                  <Badge variant="default">{c.type}</Badge>
                 </div>
               </div>
             ))}
-            {approvals.length === 0 && <p className="text-sm text-muted">No pending approvals</p>}
+            {s.recentCaptures.length === 0 && <p className="text-sm text-muted">Inbox zero</p>}
           </div>
         </div>
-      </div>
 
-      {/* Bottom row — workflows + agents + stats */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Active Workflows */}
+        {/* Active Projects */}
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-medium text-muted">Active Workflows</h3>
-            <button onClick={() => router.push("/workflows")} className="text-xs text-accent hover:text-accent-hover">
+            <h3 className="text-sm font-medium text-muted">Active Projects</h3>
+            <button onClick={() => router.push("/projects")} className="text-xs text-accent hover:text-accent-hover">
               View all <ArrowRight size={10} className="inline" />
             </button>
           </div>
           <div className="space-y-3">
-            {workflows.map((wf) => (
-              <button
-                key={wf.id}
-                onClick={() => router.push("/workflows")}
-                className="flex items-start gap-2 w-full text-left hover:bg-surface-hover rounded-md p-1.5 -mx-1.5 transition-colors"
-              >
-                <GitBranch size={14} className="mt-0.5 shrink-0 text-muted" />
-                <div className="min-w-0">
-                  <p className="text-sm truncate">{wf.name}</p>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <Badge variant={wf.status === "active" ? "success" : "warning"}>{wf.status}</Badge>
-                    {wf.steps && <span className="text-xs text-muted">{wf.current_step + 1}/{wf.steps.length} steps</span>}
-                  </div>
+            {s.activeProjects.map((p, i) => (
+              <div key={i} className="rounded-md p-1.5 -mx-1.5 hover:bg-surface-hover transition-colors">
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-sm font-medium truncate">{p.name}</p>
+                  <span className="text-xs text-muted shrink-0 ml-2">{p.progress}%</span>
                 </div>
-              </button>
+                <div className="h-1.5 rounded-full bg-surface-hover overflow-hidden">
+                  <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${p.progress}%` }} />
+                </div>
+              </div>
             ))}
-            {workflows.length === 0 && <p className="text-sm text-muted">No active workflows</p>}
+            {s.activeProjects.length === 0 && <p className="text-sm text-muted">No active projects</p>}
           </div>
         </div>
 
-        {/* Agent Status */}
+        {/* Pending Decisions */}
         <div className="rounded-lg border border-border bg-surface p-4">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-medium text-muted">Agent Status</h3>
-            <button onClick={() => router.push("/agents")} className="text-xs text-accent hover:text-accent-hover">
+            <h3 className="text-sm font-medium text-muted">Pending Decisions</h3>
+            <button onClick={() => router.push("/decisions")} className="text-xs text-accent hover:text-accent-hover">
               View all <ArrowRight size={10} className="inline" />
             </button>
           </div>
-          <div className="space-y-2">
-            {agents.map((a) => (
-              <button
-                key={a.id}
-                onClick={() => router.push(`/chat?agent=${a.slug}`)}
-                className="flex items-center gap-3 w-full text-left hover:bg-surface-hover rounded-md p-1.5 -mx-1.5 transition-colors"
-              >
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 shrink-0">
-                  <Bot size={14} className="text-accent" />
+          <div className="space-y-3">
+            {s.pendingDecisions.map((d, i) => (
+              <div key={i} className="flex items-start gap-2 rounded-md p-1.5 -mx-1.5 hover:bg-surface-hover transition-colors">
+                <Scale size={14} className="mt-0.5 shrink-0 text-blue-400" />
+                <div className="min-w-0">
+                  <p className="text-sm truncate">{d.title}</p>
+                  <p className="text-xs text-muted truncate">{d.context}</p>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{a.name}</p>
-                  <p className="text-xs text-muted">{a.role}</p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <div className={`h-2 w-2 rounded-full ${statusDot[a.status] || "bg-zinc-500"}`} />
-                  <span className="text-xs text-muted capitalize">{a.status}</span>
-                </div>
-              </button>
+              </div>
             ))}
+            {s.pendingDecisions.length === 0 && <p className="text-sm text-muted">All clear</p>}
           </div>
-        </div>
-
-        {/* Quick Stats */}
-        <div className="space-y-4">
-          <button onClick={() => router.push("/predictions")} className="w-full text-left">
-            <WidgetCard title="Active Predictions" icon={TrendingUp} value={summary?.active_predictions ?? "—"} subtitle="Forecasts being tracked" />
-          </button>
-          <button onClick={() => router.push("/memory")} className="w-full text-left">
-            <WidgetCard title="Memory Items" icon={Brain} value={summary?.total_memories ?? "—"} subtitle="Stored knowledge" />
-          </button>
-          <button onClick={() => router.push("/projects")} className="w-full text-left">
-            <WidgetCard title="Active Projects" icon={FolderKanban} value={summary?.active_projects ?? "—"} subtitle="In progress" />
-          </button>
         </div>
       </div>
     </div>

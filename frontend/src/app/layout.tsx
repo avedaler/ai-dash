@@ -14,9 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI DASH — Command Center",
-  description:
-    "Unified AI operating dashboard connecting memory, intelligence, and execution agents",
+  title: "Daler Mind OS",
+  description: "Personal AI operating system — capture, think, decide, execute",
 };
 
 export default function RootLayout({

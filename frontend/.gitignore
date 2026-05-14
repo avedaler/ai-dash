@@ -33,6 +33,11 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# local config (contains API keys)
+.ai-config.json
+.telegram-config.json
+.vault-config.json
+
 # vercel
 .vercel
 

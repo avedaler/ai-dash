@@ -5,32 +5,27 @@ import { useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   MessageSquare,
-  Radio,
-  Brain,
-  CheckSquare,
-  GitBranch,
-  Bot,
+  Zap,
   FolderKanban,
+  Lightbulb,
+  Scale,
+  Heart,
+  CalendarCheck,
   Settings,
   Search,
-  Inbox,
 } from "lucide-react";
 import { useUIStore } from "@/stores/uiStore";
 
 const COMMANDS = [
-  { label: "Home", href: "/", icon: LayoutDashboard, section: "Pages" },
-  { label: "Chat", href: "/chat", icon: MessageSquare, section: "Pages" },
-  { label: "Capture", href: "/capture", icon: Inbox, section: "Pages" },
-  { label: "Signals", href: "/signals", icon: Radio, section: "Pages" },
-  { label: "Memory", href: "/memory", icon: Brain, section: "Pages" },
-  { label: "Tasks", href: "/tasks", icon: CheckSquare, section: "Pages" },
-  { label: "Workflows", href: "/workflows", icon: GitBranch, section: "Pages" },
-  { label: "Agents", href: "/agents", icon: Bot, section: "Pages" },
+  { label: "Dashboard", href: "/", icon: LayoutDashboard, section: "Pages" },
+  { label: "AI Chat", href: "/chat", icon: MessageSquare, section: "Pages" },
+  { label: "Capture", href: "/capture", icon: Zap, section: "Pages" },
   { label: "Projects", href: "/projects", icon: FolderKanban, section: "Pages" },
+  { label: "Ideas", href: "/ideas", icon: Lightbulb, section: "Pages" },
+  { label: "Decisions", href: "/decisions", icon: Scale, section: "Pages" },
+  { label: "Personal OS", href: "/personal-os", icon: Heart, section: "Pages" },
+  { label: "Reviews", href: "/reviews", icon: CalendarCheck, section: "Pages" },
   { label: "Settings", href: "/settings", icon: Settings, section: "Pages" },
-  { label: "Chat with Asita", href: "/chat?agent=asita", icon: Bot, section: "Agents" },
-  { label: "Chat with Thinklog", href: "/chat?agent=thinklog", icon: Bot, section: "Agents" },
-  { label: "Chat with Intelflow", href: "/chat?agent=intelflow", icon: Bot, section: "Agents" },
 ];
 
 export default function CommandPalette() {

@@ -5,29 +5,30 @@ import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
   MessageSquare,
-  Radio,
-  Brain,
-  CheckSquare,
-  GitBranch,
-  Bot,
+
   FolderKanban,
+  Lightbulb,
+  Scale,
+  Heart,
+  CalendarDays,
+  CalendarCheck,
+  BookOpen,
   Settings,
   ChevronLeft,
   ChevronRight,
-  Inbox,
 } from "lucide-react";
 import { useState } from "react";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Home", icon: LayoutDashboard },
-  { href: "/chat", label: "Chat", icon: MessageSquare },
-  { href: "/capture", label: "Capture", icon: Inbox },
-  { href: "/signals", label: "Signals", icon: Radio },
-  { href: "/memory", label: "Memory", icon: Brain },
-  { href: "/tasks", label: "Tasks", icon: CheckSquare },
-  { href: "/workflows", label: "Workflows", icon: GitBranch },
-  { href: "/agents", label: "Agents", icon: Bot },
+  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/chat", label: "AI Chat", icon: MessageSquare },
   { href: "/projects", label: "Projects", icon: FolderKanban },
+  { href: "/ideas", label: "Ideas", icon: Lightbulb },
+  { href: "/decisions", label: "Decisions", icon: Scale },
+  { href: "/calendar", label: "Calendar", icon: CalendarDays },
+  { href: "/personal-os", label: "Personal OS", icon: Heart },
+  { href: "/reviews", label: "Reviews", icon: CalendarCheck },
+  { href: "/vault", label: "Vault", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -45,10 +46,10 @@ export default function Sidebar() {
         {!collapsed && (
           <Link href="/" className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-white text-xs font-bold">
-              AI
+              D
             </div>
             <span className="text-sm font-semibold tracking-tight">
-              AI DASH
+              Mind OS
             </span>
           </Link>
         )}
@@ -88,7 +89,7 @@ export default function Sidebar() {
         {!collapsed && (
           <div className="flex items-center gap-2 text-xs text-muted">
             <div className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span>System Online</span>
+            <span>Local Mode</span>
           </div>
         )}
       </div>
