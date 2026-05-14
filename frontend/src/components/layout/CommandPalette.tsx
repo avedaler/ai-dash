@@ -5,11 +5,9 @@ import { useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   MessageSquare,
-  Zap,
   FolderKanban,
   Lightbulb,
   Scale,
-  Heart,
   CalendarCheck,
   Settings,
   Search,
@@ -19,11 +17,9 @@ import { useUIStore } from "@/stores/uiStore";
 const COMMANDS = [
   { label: "Dashboard", href: "/", icon: LayoutDashboard, section: "Pages" },
   { label: "AI Chat", href: "/chat", icon: MessageSquare, section: "Pages" },
-  { label: "Capture", href: "/capture", icon: Zap, section: "Pages" },
   { label: "Projects", href: "/projects", icon: FolderKanban, section: "Pages" },
   { label: "Ideas", href: "/ideas", icon: Lightbulb, section: "Pages" },
   { label: "Decisions", href: "/decisions", icon: Scale, section: "Pages" },
-  { label: "Personal OS", href: "/personal-os", icon: Heart, section: "Pages" },
   { label: "Reviews", href: "/reviews", icon: CalendarCheck, section: "Pages" },
   { label: "Settings", href: "/settings", icon: Settings, section: "Pages" },
 ];

@@ -9,7 +9,7 @@ import {
   FolderKanban,
   Lightbulb,
   Scale,
-  Heart,
+
   CalendarDays,
   CalendarCheck,
   BookOpen,
@@ -26,7 +26,6 @@ const NAV_ITEMS = [
   { href: "/ideas", label: "Ideas", icon: Lightbulb },
   { href: "/decisions", label: "Decisions", icon: Scale },
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/personal-os", label: "Personal OS", icon: Heart },
   { href: "/reviews", label: "Reviews", icon: CalendarCheck },
   { href: "/vault", label: "Vault", icon: BookOpen },
   { href: "/settings", label: "Settings", icon: Settings },

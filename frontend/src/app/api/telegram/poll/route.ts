@@ -3,6 +3,7 @@ import { getTelegramConfig, setTelegramConfig } from "@/lib/telegram-config";
 import { getAIConfig } from "@/lib/ai-config";
 import { getVaultPath } from "@/lib/vault";
 import { appendToFile } from "@/lib/vault";
+import { triageCapture } from "@/lib/capture-triage";
 import fs from "fs/promises";
 import path from "path";
 
@@ -84,13 +85,15 @@ async function transcribeVoice(botToken: string, fileId: string): Promise<string
   }
 }
 
-function formatCapture(text: string, type: string, attachmentPath?: string): string {
-  const now = new Date().toISOString().slice(0, 16).replace("T", " ");
-  let entry = `\n## [${type.toUpperCase()}] ${now}\n\n${text}\n`;
-  if (attachmentPath) {
-    entry += `\n![attachment](${attachmentPath})\n`;
-  }
-  return entry;
+async function sendTgReply(botToken: string, chatId: number | string, text: string) {
+  try {
+    const id = typeof chatId === "string" && /^\d+$/.test(chatId) ? Number(chatId) : chatId;
+    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: id, text }),
+    });
+  } catch { /* silent */ }
 }
 
 export async function POST() {
@@ -110,7 +113,7 @@ export async function POST() {
     }
 
     const updates: TgUpdate[] = data.result || [];
-    const newMessages: { text: string; type: string; date: string; attachment?: string; from?: string }[] = [];
+    const newMessages: { text: string; type: string; date: string; attachment?: string; from?: string; actionResult?: string }[] = [];
 
     for (const update of updates) {
       const msg = update.message;
@@ -123,36 +126,33 @@ export async function POST() {
       }
 
       let text = msg.text || msg.caption || "";
-      let type = "NOTE";
+      let forceType: string | null = null;
       let attachmentPath: string | null = null;
 
       // Parse type from commands
       if (text.startsWith("/idea")) {
-        type = "IDEA";
+        forceType = "IDEA";
         text = text.replace(/^\/idea\s*/, "").trim();
       } else if (text.startsWith("/task")) {
-        type = "TASK";
+        forceType = "TASK";
         text = text.replace(/^\/task\s*/, "").trim();
       } else if (text.startsWith("/thought")) {
-        type = "THOUGHT";
+        forceType = "THOUGHT";
         text = text.replace(/^\/thought\s*/, "").trim();
       } else if (text.startsWith("/note")) {
-        type = "NOTE";
+        forceType = "NOTE";
         text = text.replace(/^\/note\s*/, "").trim();
       } else if (text.startsWith("/start")) {
-        // Send welcome, skip capture
         await fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             chat_id: msg.chat.id,
-            text: "🧠 Mind OS connected!\n\nSend me anything to capture it.\n\nCommands:\n/idea - Save as idea\n/task - Save as task\n/thought - Save as thought\n/note - Save as note\n\nPhotos, docs & voice notes are saved to your vault.",
+            text: "🧠 Mind OS connected!\n\nSend me anything — I'll auto-analyze and route it.\n\nCommands:\n/idea - Force save as idea\n/task - Force save as task\n/thought - Force save as thought\n/note - Force save as note\n\nOr just send text/voice/photos and AI will figure out what to do.",
           }),
         });
         await setTelegramConfig({ lastUpdateId: update.update_id });
         continue;
-      } else if (text) {
-        type = "THOUGHT";
       }
 
       // Handle media
@@ -168,7 +168,6 @@ export async function POST() {
         const transcript = await transcribeVoice(config.botToken, msg.voice.file_id);
         if (transcript) {
           text = transcript;
-          if (!type || type === "NOTE") type = "THOUGHT";
         } else if (!text) {
           text = "Voice note from Telegram";
         }
@@ -180,19 +179,58 @@ export async function POST() {
         if (!text) text = `Video: ${msg.video.file_name || "video"}`;
       }
 
-      if (text) {
-        const md = formatCapture(text, type, attachmentPath || undefined);
-        await appendToFile("01_Inbox/Raw_Thoughts.md", md);
-
-        const date = new Date(msg.date * 1000).toISOString();
-        newMessages.push({
-          text,
-          type: type.toLowerCase(),
-          date,
-          attachment: attachmentPath || undefined,
-          from: msg.from?.first_name || msg.from?.username || "Telegram",
-        });
+      if (!text) {
+        await setTelegramConfig({ lastUpdateId: update.update_id });
+        continue;
       }
+
+      const date = new Date(msg.date * 1000).toISOString();
+      let type = forceType || "THOUGHT";
+      let actionResult: string | null = null;
+
+      // AI triage — analyze the message and execute actions
+      if (!forceType) {
+        try {
+          const triage = await triageCapture(text);
+          type = triage.type.toUpperCase();
+          actionResult = triage.actionResult;
+
+          // Save to inbox with correct type (triage already executed actions)
+          const now = new Date().toISOString().slice(0, 16).replace("T", " ");
+          let entry = `\n## [${type}] ${now}\n\n${triage.content}\n`;
+          if (attachmentPath) entry += `\n![attachment](${attachmentPath})\n`;
+          // Only save to inbox if triage didn't already save it (tasks get saved by triage)
+          if (type !== "TASK" || !triage.action?.create_task) {
+            await appendToFile("01_Inbox/Raw_Thoughts.md", entry);
+          }
+
+          // Reply to Telegram with confirmation
+          if (actionResult && config.chatId) {
+            await sendTgReply(config.botToken, config.chatId, `✅ ${actionResult}`);
+          }
+        } catch {
+          // AI triage failed, save as raw capture
+          const now = new Date().toISOString().slice(0, 16).replace("T", " ");
+          let entry = `\n## [${type}] ${now}\n\n${text}\n`;
+          if (attachmentPath) entry += `\n![attachment](${attachmentPath})\n`;
+          await appendToFile("01_Inbox/Raw_Thoughts.md", entry);
+        }
+      } else {
+        // Forced type via command — save directly
+        const now = new Date().toISOString().slice(0, 16).replace("T", " ");
+        let entry = `\n## [${type}] ${now}\n\n${text}\n`;
+        if (attachmentPath) entry += `\n![attachment](${attachmentPath})\n`;
+        await appendToFile("01_Inbox/Raw_Thoughts.md", entry);
+      }
+
+      newMessages.push({
+        text,
+        type: type.toLowerCase(),
+        date,
+        attachment: attachmentPath || undefined,
+        from: msg.from?.first_name || msg.from?.username || "Telegram",
+        actionResult: actionResult || undefined,
+      });
 
       await setTelegramConfig({ lastUpdateId: update.update_id });
     }
@@ -202,7 +240,7 @@ export async function POST() {
       messages: newMessages,
     });
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : "Unknown error";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    const errMsg = e instanceof Error ? e.message : "Unknown error";
+    return NextResponse.json({ error: errMsg }, { status: 500 });
   }
 }

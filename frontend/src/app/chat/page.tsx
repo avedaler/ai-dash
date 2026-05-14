@@ -123,6 +123,7 @@ export default function ChatPage() {
   const [tgActive, setTgActive] = useState(false);
   const [quickInput, setQuickInput] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
+  const [expandedCapture, setExpandedCapture] = useState<string | null>(null);
 
   const modelRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -376,6 +377,32 @@ export default function ChatPage() {
       };
       setCaptures((prev) => [item, ...prev]);
       toast.add("info", "Captured (analysis unavailable)");
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const analyzeCapture = async (c: CaptureItem) => {
+    setAnalyzing(true);
+    try {
+      const res = await fetch("/api/capture/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: c.content }),
+      });
+      const data = await res.json();
+      if (data.actionResult) {
+        toast.add("success", `${data.actionResult}`);
+        markProcessed(c.id);
+        loadCaptures();
+      } else if (data.type && data.type !== c.type) {
+        setCaptures((prev) => prev.map((x) => x.id === c.id ? { ...x, type: data.type } : x));
+        toast.add("info", `Classified as ${data.type}`);
+      } else {
+        toast.add("info", `Analyzed: ${data.type} (no action needed)`);
+      }
+    } catch {
+      toast.add("error", "Analysis failed");
     } finally {
       setAnalyzing(false);
     }
@@ -653,36 +680,48 @@ export default function ChatPage() {
               </div>
             ) : (
               <>
-                {unprocessed.map((c) => (
-                  <div key={c.id} className="rounded-md border border-border bg-surface p-2.5 group">
-                    <p className="text-xs leading-relaxed line-clamp-3">{c.content}</p>
-                    <div className="flex items-center justify-between mt-2">
-                      <div className="flex items-center gap-1.5">
+                {unprocessed.map((c) => {
+                  const isExpanded = expandedCapture === c.id;
+                  return (
+                    <div key={c.id}
+                      onClick={() => setExpandedCapture(isExpanded ? null : c.id)}
+                      className={`rounded-md border bg-surface p-2.5 cursor-pointer transition-all ${
+                        isExpanded ? "border-accent/40" : "border-border hover:border-border/80"
+                      }`}>
+                      <p className={`text-xs leading-relaxed ${isExpanded ? "" : "line-clamp-3"}`}>{c.content}</p>
+                      <div className="flex items-center gap-1.5 mt-2">
                         <Badge variant="default">{c.type}</Badge>
                         <span className="text-[10px] text-muted">
                           {new Date(c.created_at).toLocaleDateString()}
                         </span>
                       </div>
-                      <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => sendCaptureToChat(c)}
-                          className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-accent transition-colors"
-                          title="Send to AI">
-                          <Send size={10} />
-                        </button>
-                        <button onClick={() => markProcessed(c.id)}
-                          className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-emerald-400 transition-colors"
-                          title="Mark processed">
-                          <Check size={10} />
-                        </button>
-                        <button onClick={() => deleteCapture(c.id)}
-                          className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-red-400 transition-colors"
-                          title="Delete">
-                          <Trash2 size={10} />
-                        </button>
-                      </div>
+                      {isExpanded && (
+                        <div className="flex items-center gap-1 mt-2.5 pt-2.5 border-t border-border" onClick={(e) => e.stopPropagation()}>
+                          <button onClick={() => analyzeCapture(c)}
+                            disabled={analyzing}
+                            className="flex items-center gap-1 rounded-md bg-amber-400/10 px-2 py-1 text-[10px] font-medium text-amber-400 hover:bg-amber-400/20 disabled:opacity-40 transition-colors">
+                            <Sparkles size={10} />
+                            Analyze
+                          </button>
+                          <button onClick={() => sendCaptureToChat(c)}
+                            className="flex items-center gap-1 rounded-md bg-accent/10 px-2 py-1 text-[10px] font-medium text-accent hover:bg-accent/20 transition-colors">
+                            <Send size={10} />
+                            To Chat
+                          </button>
+                          <button onClick={() => markProcessed(c.id)}
+                            className="flex items-center gap-1 rounded-md bg-emerald-400/10 px-2 py-1 text-[10px] font-medium text-emerald-400 hover:bg-emerald-400/20 transition-colors">
+                            <Check size={10} />
+                            Done
+                          </button>
+                          <button onClick={() => deleteCapture(c.id)}
+                            className="flex items-center gap-1 rounded-md bg-red-400/10 px-2 py-1 text-[10px] font-medium text-red-400 hover:bg-red-400/20 transition-colors ml-auto">
+                            <Trash2 size={10} />
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {processed.length > 0 && (
                   <div className="pt-3 border-t border-border mt-3">

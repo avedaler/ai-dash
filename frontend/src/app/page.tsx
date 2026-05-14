@@ -7,7 +7,7 @@ import {
   FolderKanban,
   Lightbulb,
   Scale,
-  Heart,
+  CalendarDays,
   Zap,
   MessageSquare,
   ArrowRight,
@@ -171,8 +171,8 @@ export default function HomePage() {
         <button onClick={() => router.push("/decisions")} className="text-left">
           <WidgetCard title="Decisions" icon={Scale} value={s.decisionCount} subtitle="Logged" />
         </button>
-        <button onClick={() => router.push("/personal-os")} className="text-left">
-          <WidgetCard title="Today" icon={Heart} value="—" subtitle="Mood & sleep" />
+        <button onClick={() => router.push("/calendar")} className="text-left">
+          <WidgetCard title="Calendar" icon={CalendarDays} value="—" subtitle="Schedule" />
         </button>
       </div>
 
